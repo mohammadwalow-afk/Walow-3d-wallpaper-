@@ -7,226 +7,114 @@ jobs:
       - uses: actions/checkout@v4
       - name: Create project files
         run: |
-          mkdir -p .
-          cat > settings.gradle <<'WALOW_EOF'
-          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
-          rootProject.name='WalowLiveWallpaper'
-          include ':app'
-          WALOW_EOF
-          mkdir -p .
-          cat > build.gradle <<'WALOW_EOF'
-          plugins { id 'com.android.application' version '8.5.2' apply false; id 'org.jetbrains.kotlin.android' version '2.0.20' apply false }
-          WALOW_EOF
-          mkdir -p .
-          cat > gradle.properties <<'WALOW_EOF'
-          android.useAndroidX=true
-          org.gradle.jvmargs=-Xmx2g
-          WALOW_EOF
-          mkdir -p app
-          cat > app/build.gradle <<'WALOW_EOF'
-          plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
-          android { namespace 'com.walow.wall'; compileSdk 34
-           defaultConfig { applicationId 'com.walow.wall'; minSdk 26; targetSdk 34; versionCode 12; versionName '12.0' }
-           compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
-           kotlinOptions { jvmTarget = '17' } }
-          dependencies { implementation 'androidx.core:core-ktx:1.13.1' }
-          WALOW_EOF
-          mkdir -p app/src/main
-          cat > app/src/main/AndroidManifest.xml <<'WALOW_EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-           <uses-permission android:name="android.permission.INTERNET"/>
-           <uses-feature android:name="android.software.live_wallpaper" android:required="true"/>
-           <application android:label="Walow 3D Wall" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:usesCleartextTraffic="true" android:theme="@android:style/Theme.Material.NoActionBar">
-            <activity android:name=".MainActivity" android:exported="true">
-             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
-            </activity>
-            <service android:name=".WalowWallpaperService" android:process=":wallpaper" android:label="Walow 3D Wall" android:permission="android.permission.BIND_WALLPAPER" android:exported="true">
-             <intent-filter><action android:name="android.service.wallpaper.WallpaperService"/></intent-filter>
-             <meta-data android:name="android.service.wallpaper" android:resource="@xml/wallpaper"/>
-            </service>
-           </application>
-          </manifest>
-          WALOW_EOF
-          mkdir -p app/src/main/res/values
-          cat > app/src/main/res/values/strings.xml <<'WALOW_EOF'
-          <resources><string name="app_name">Walow 3D Wall</string></resources>
-          WALOW_EOF
-          mkdir -p app/src/main/res/xml
-          cat > app/src/main/res/xml/wallpaper.xml <<'WALOW_EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <wallpaper xmlns:android="http://schemas.android.com/apk/res/android" android:description="@string/app_name"/>
-          WALOW_EOF
-          mkdir -p app/src/main/java/com/walow/wall
-          cat > app/src/main/java/com/walow/wall/WalowWallpaperService.kt <<'WALOW_EOF'
-          package com.walow.wall
-          import android.graphics.*; import android.hardware.*; import android.service.wallpaper.WallpaperService
-          import android.view.SurfaceHolder; import java.io.File; import android.os.*; import android.media.MediaPlayer; import java.net.URL; import kotlin.concurrent.thread
-          import kotlin.math.max
-          class WalowWallpaperService:WallpaperService(){
-           override fun onCreateEngine():Engine=WalowEngine()
-           inner class WalowEngine:Engine(),SensorEventListener{
-            private var bmp:Bitmap?=null; private var tx=0f; private var ty=0f; private var cx=0f; private var cy=0f
-            private var visible=false; private var mp:MediaPlayer?=null; private var videoStamp=0L; private var videoMode=false; private val sm by lazy{getSystemService(SENSOR_SERVICE) as SensorManager}
-            private val handler=Handler(Looper.getMainLooper())
-            private private var tick=0
-            val loop=object:Runnable{override fun run(){draw();if(++tick%900==0)checkAuto();handler.postDelayed(this,33)}}
-            fun checkAuto(){try{if(File(filesDir,"auto.txt").readText().trim()!="on")return
-              val last=try{File(filesDir,"last.txt").readText().trim().toLong()}catch(e:Exception){0L}
-              if(System.currentTimeMillis()-last<3600000)return
-              val favs=File(filesDir,"favs.txt").readLines().map{it.split("|")}.filter{it.size>=3&&it[2]=="0"}
-              if(favs.isEmpty())return
-              File(filesDir,"last.txt").writeText(System.currentTimeMillis().toString())
-              val pick=favs[((System.currentTimeMillis()/3600000)%favs.size).toInt()]
-              thread{try{val raw=URL(pick[1]).openConnection().apply{setRequestProperty("User-Agent","Walow3DWall/2.0");connectTimeout=20000;readTimeout=30000}.getInputStream().use{BitmapFactory.decodeStream(it)}
-                if(raw!=null){File(filesDir,"wall.jpg").outputStream().use{raw.compress(Bitmap.CompressFormat.JPEG,95,it)}
-                 File(filesDir,"mode.txt").writeText("image");handler.post{load()}}}catch(e:Exception){}}
-             }catch(e:Exception){}}
-            override fun onCreate(h:SurfaceHolder){super.onCreate(h);load();sm.registerListener(this,sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER),SensorManager.SENSOR_DELAY_GAME);handler.post(loop)}
-            override fun onSurfaceChanged(h:SurfaceHolder,f:Int,w:Int,hh:Int){super.onSurfaceChanged(h,f,w,hh);mp?.release();mp=null;videoStamp=0;load();draw()}
-            override fun onSurfaceCreated(h:SurfaceHolder){super.onSurfaceCreated(h);mp?.release();mp=null;videoStamp=0;load();draw()}
-            override fun onSurfaceDestroyed(h:SurfaceHolder){mp?.release();mp=null;videoStamp=0;super.onSurfaceDestroyed(h)}
-            fun load(){videoMode=try{File(filesDir,"mode.txt").readText().trim()=="video"}catch(e:Exception){false}
-              if(!videoMode){mp?.release();mp=null;videoStamp=0;val f=File(filesDir,"wall.jpg"); if(f.exists())bmp=BitmapFactory.decodeFile(f.path)}}
-            fun ensureVideo(){val f=File(filesDir,"wall.mp4"); if(!f.exists())return
-              if(mp!=null&&videoStamp==f.lastModified()){if(visible&&!mp!!.isPlaying)mp!!.start();return}
-              mp?.release(); videoStamp=f.lastModified()
-              mp=MediaPlayer().apply{setDataSource(f.path);setSurface(surfaceHolder.surface);isLooping=true;setVolume(0f,0f)
-                setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING);prepare()
-                try{playbackParams=playbackParams.setSpeed(File(filesDir,"speed.txt").readText().trim().toFloat())}catch(e:Exception){}
-                if(visible)start()}}
-            override fun onVisibilityChanged(v:Boolean){visible=v;load()
-              if(v){sm.registerListener(this,sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER),SensorManager.SENSOR_DELAY_GAME);draw()}
-              else{sm.unregisterListener(this);try{if(mp?.isPlaying==true)mp?.pause()}catch(e:Exception){}}}
-            override fun onSensorChanged(e:SensorEvent){ // ميلان الهاتف
-              tx=(-e.values[0]/3f).coerceIn(-1f,1f); ty=((e.values[1]-5f)/3f).coerceIn(-1f,1f)}
-            override fun onAccuracyChanged(s:Sensor?,a:Int){}
-            override fun onOffsetsChanged(x:Float,y:Float,xs:Float,ys:Float,xp:Int,yp:Int){} // تمرير الشاشة الرئيسية
-            fun draw(){ if(videoMode){try{ensureVideo()}catch(e:Exception){};return}; val holder=surfaceHolder; var c:Canvas?=null
-              try{c=holder.lockCanvas()?:return; cx+=(tx-cx)*0.35f; cy+=(ty-cy)*0.35f
-                c.drawColor(Color.rgb(3,10,35)); val b=bmp?:run{val p=Paint();p.color=Color.rgb(0,102,255);p.textSize=64f;p.textAlign=Paint.Align.CENTER;c.drawText("Walow 3D Wall",c.width/2f,c.height/2f,p);return}
-                val paint=Paint(Paint.FILTER_BITMAP_FLAG)
-                // طبقة خلفية ضبابية تتحرك عكس الاتجاه
-                val s1=max(c.width*1.35f/b.width,c.height*1.35f/b.height); val w1=b.width*s1; val h1=b.height*s1
-                paint.alpha=110; c.drawBitmap(b,null,RectF((c.width-w1)/2+cx*55f,(c.height-h1)/2+cy*55f,(c.width+w1)/2+cx*55f,(c.height+h1)/2+cy*55f),paint); paint.alpha=255
-                // الطبقة الرئيسية بحجم طبيعي تقريبا
-                val scale=max(c.width*1.16f/b.width,c.height*1.16f/b.height)
-                val w=b.width*scale; val h=b.height*scale
-                val left=(c.width-w)/2 - cx*110f; val top=(c.height-h)/2 - cy*110f
-                c.drawBitmap(b,null,RectF(left,top,left+w,top+h),paint)
-                // طبقة أمامية: نجوم تتحرك أسرع
-                val sp=Paint(); sp.color=Color.WHITE
-                for(i in 0 until 70){val px=((i*137)%1000)/1000f*c.width - cx*200f; val py=((i*251)%1000)/1000f*c.height - cy*200f
-                  sp.alpha=60+(i*37)%140; c.drawCircle(px,py,1.5f+(i%3),sp)}
-              }finally{if(c!=null)holder.unlockCanvasAndPost(c)}}
-            override fun onDestroy(){handler.removeCallbacks(loop);sm.unregisterListener(this);mp?.release();super.onDestroy()}
-           }
-          }
-          WALOW_EOF
-          mkdir -p app/src/main/java/com/walow/wall
-          cat > app/src/main/java/com/walow/wall/MainActivity.kt <<'WALOW_EOF'
-          package com.walow.wall
-          import android.app.*
-          import android.content.*
-          import android.graphics.*
-          import android.net.Uri
-          import android.os.*
-          import android.provider.MediaStore
-          import android.view.*
-          import android.widget.*
-          import org.json.JSONObject
-          import java.io.File
-          import java.net.*
-          import kotlin.concurrent.thread
-
-          data class Pic(val thumb:String,val full:String,val vid:Boolean=false)
-          class MainActivity:Activity(){
-           val pics=mutableListOf<Pic>(); lateinit var grid:GridView; lateinit var status:TextView
-           var query="tiger"; var page=1; var nasa=false; var videoLib=false
-           val cache=mutableMapOf<String,Bitmap>()
-           override fun onCreate(b:Bundle?){super.onCreate(b)
-            val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(Color.rgb(3,8,22));setPadding(24,36,24,12)}
-            root.addView(TextView(this).apply{text="Walow 3D Wall";textSize=28f;setTextColor(Color.WHITE)})
-            status=TextView(this).apply{text="مكتبات الصور: Openverse + NASA";setTextColor(Color.LTGRAY)}
-            root.addView(status)
-            val cats=HorizontalScrollView(this); val row=LinearLayout(this)
-            listOf("حيوانات" to "tiger","أساطير" to "dragon","طبيعة" to "mountain","فضاء" to "galaxy","أنمي" to "anime","سيارات" to "car","مدن" to "city","بحر" to "ocean","غابة" to "forest","ذئب" to "wolf","أسد" to "lion","صقر" to "eagle","خيل" to "horse","ألعاب" to "game","نيون" to "neon","غروب" to "sunset","قمر" to "moon","شلال" to "waterfall").forEach{(name,q)->
-             row.addView(Button(this).apply{text=name;setOnClickListener{nasa=(name=="فضاء");query=q;page=1;load(true)}})}
-            cats.addView(row); root.addView(cats)
-            val sr=LinearLayout(this); val input=EditText(this).apply{hint="ابحث: نمر، ذئب، تنين، مجرة";setTextColor(Color.WHITE);setHintTextColor(Color.GRAY);layoutParams=LinearLayout.LayoutParams(0,-2,1f)}
-            sr.addView(input); sr.addView(Button(this).apply{text="بحث";setOnClickListener{
-              var q=input.text.toString().trim()
-              mapOf("نمر" to "tiger","ذئب" to "wolf","أسد" to "lion","تنين" to "dragon","مجرة" to "galaxy","فضاء" to "space","شلال" to "waterfall","جبل" to "mountain").forEach{(a,e)->q=q.replace(a,e)}
-              if(q.isNotEmpty()){nasa=q.contains("galaxy")||q.contains("space");query=q;page=1;load(true)}}})
-            sr.addView(Button(this).apply{text="🎬 فيديوهات";setOnClickListener{videoLib=!videoLib;text=if(videoLib)"🖼 صور" else "🎬 فيديوهات";page=1;load(true)}})
-            root.addView(sr)
-            grid=GridView(this).apply{numColumns=3;verticalSpacing=8;horizontalSpacing=8;layoutParams=LinearLayout.LayoutParams(-1,0,1f)}
-            grid.adapter=Adapter(); root.addView(grid)
-            grid.setOnItemClickListener{_,_,pos,_ -> preview(pics[pos])}
-            grid.setOnItemLongClickListener{_,_,pos,_ -> toggleFav(pics[pos]);true}
-            val bottom=LinearLayout(this)
-            bottom.addView(Button(this).apply{text="المزيد من الصور";layoutParams=LinearLayout.LayoutParams(0,-2,1f);setOnClickListener{page++;load(false)}})
-            bottom.addView(Button(this).apply{text="من هاتفي";setOnClickListener{startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},7)}})
-            bottom.addView(Button(this).apply{text="🎬 فيديو";setOnClickListener{startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="video/*";addCategory(Intent.CATEGORY_OPENABLE)},8)}})
-            bottom.addView(Button(this).apply{text="تثبيت خلفية حية";setOnClickListener{setLive()}})
-            root.addView(bottom)
-            val row2=LinearLayout(this)
-            row2.addView(Button(this).apply{text="❤️ المفضلة";layoutParams=LinearLayout.LayoutParams(0,-2,1f);setOnClickListener{showFavs()}})
-            row2.addView(Button(this).apply{text="⏰ تلقائي كل ساعة";layoutParams=LinearLayout.LayoutParams(0,-2,1f);setOnClickListener{toggleAuto(this)}})
-            row2.addView(Button(this).apply{text="🐢 سرعة الفيديو";layoutParams=LinearLayout.LayoutParams(0,-2,1f);setOnClickListener{cycleSpeed()}})
-            root.addView(row2); setContentView(root); load(true)
-           }
-           fun setLive(){startActivity(Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,ComponentName(this,WalowWallpaperService::class.java)))}
-           fun load(clear:Boolean){status.text="جارٍ جلب الصور من المكتبة... صفحة $page"
-            thread{try{
-             val q=URLEncoder.encode(query,"UTF-8")
-             val url=if(videoLib)"https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=$q%20filetype:video&gsrnamespace=6&gsrlimit=30&gsroffset=${(page-1)*30}&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=400"
-                     else if(nasa)"https://images-api.nasa.gov/search?q=$q&media_type=image&page_size=30&page=$page"
-                     else "https://wallhaven.cc/api/v1/search?q=$q&purity=100&sorting=views&page=$page"
-             val txt=URL(url).openConnection().apply{setRequestProperty("User-Agent","Walow3DWall/2.0");connectTimeout=15000;readTimeout=15000}.getInputStream().bufferedReader().readText()
-             val out=mutableListOf<Pic>(); val j=JSONObject(txt)
-             if(videoLib){val pages=j.optJSONObject("query")?.optJSONObject("pages")
-              if(pages!=null){val keys=pages.keys();while(keys.hasNext()){val info=pages.getJSONObject(keys.next()).optJSONArray("imageinfo")?.optJSONObject(0)?:continue
-               val mime=info.optString("mime");val size=info.optLong("size");val u=info.optString("url");val th=info.optString("thumburl",u)
-               if(mime.startsWith("video")&&u.isNotEmpty()&&size in 1..60000000)out.add(Pic(th,u,true))}}
-             }else if(nasa){val items=j.getJSONObject("collection").getJSONArray("items")
-              for(i in 0 until items.length()){val links=items.getJSONObject(i).optJSONArray("links")?:continue
-               if(links.length()>0){val u=links.getJSONObject(0).optString("href"); if(u.isNotEmpty())out.add(Pic(u,u))}}
-             }else{val items=j.getJSONArray("data")
-              for(i in 0 until items.length()){val o=items.getJSONObject(i);val full=o.optString("path");val th=o.optJSONObject("thumbs")?.optString("large",full)?:full
-               if(full.isNotEmpty())out.add(Pic(th,full))}}
-             runOnUiThread{if(clear)pics.clear();pics.addAll(out);(grid.adapter as Adapter).notifyDataSetChanged()
-              status.text="وصلت ${out.size} ${if(videoLib)"فيديو" else "صورة"} • المجموع ${pics.size} • اضغط لتثبيتها"}
-            }catch(e:Exception){runOnUiThread{status.text="فشل الاتصال بالمكتبة: ${e.message}"}}}}
-           fun favFile()=File(filesDir,"favs.txt")
-           fun readFavs():MutableList<Pic>{val out=mutableListOf<Pic>();try{favFile().readLines().forEach{val a=it.split("|");if(a.size>=3)out.add(Pic(a[0],a[1],a[2]=="1"))}}catch(e:Exception){};return out}
-           fun toggleFav(p:Pic){val f=readFavs();val ex=f.firstOrNull{it.full==p.full}
-             if(ex!=null){f.remove(ex);status.text="انشالت من المفضلة 💔"}else{f.add(p);status.text="انضافت للمفضلة ❤️"}
-             favFile().writeText(f.joinToString("\n"){"${it.thumb}|${it.full}|${if(it.vid)1 else 0}"})}
-           fun showFavs(){val f=readFavs();pics.clear();pics.addAll(f);(grid.adapter as Adapter).notifyDataSetChanged()
-             status.text=if(f.isEmpty())"المفضلة فاضية، اضغط مطولا على أي صورة ❤️" else "مفضلتك: ${f.size} • اضغط للمعاينة"}
-           fun toggleAuto(b:Button){val on=try{File(filesDir,"auto.txt").readText().trim()=="on"}catch(e:Exception){false}
-             File(filesDir,"auto.txt").writeText(if(on)"off" else "on");File(filesDir,"last.txt").writeText("0")
-             status.text=if(on)"التبديل التلقائي وقف ⏸" else "التبديل التلقائي اشتغل ⏰ يبدل كل ساعة من صور المفضلة"}
-           fun cycleSpeed(){val cur=try{File(filesDir,"speed.txt").readText().trim().toFloat()}catch(e:Exception){1f}
-             val next=when(cur){0.5f->1f;1f->1.5f;1.5f->2f;else->0.5f}
-             File(filesDir,"speed.txt").writeText(next.toString());status.text="سرعة الفيديو: ${next}x 🎬"}
-           fun preview(p:Pic){val iv=ImageView(this).apply{adjustViewBounds=true;setBackgroundColor(Color.BLACK)}
-             thread{try{val b=BitmapFactory.decodeStream(URL(p.thumb).openConnection().apply{setRequestProperty("User-Agent","Walow3DWall/2.0")}.getInputStream())
-               if(b!=null)runOnUiThread{iv.setImageBitmap(b)}}catch(e:Exception){}}
-             AlertDialog.Builder(this).setTitle(if(p.vid)"🎬 معاينة فيديو" else "🖼 معاينة").setView(iv)
-              .setPositiveButton("تثبيت خلفية"){_,_->choose(p)}
-              .setNeutralButton("❤️ مفضلة"){_,_->toggleFav(p)}
-              .setNegativeButton("⬇ تنزيل للمعرض"){_,_->downloadGallery(p)}.show()}
-           fun downloadGallery(p:Pic){status.text="جارٍ التنزيل للمعرض..."
-            thread{try{val bytes=URL(p.full).openConnection().apply{setRequestProperty("User-Agent","Walow3DWall/2.0");connectTimeout=20000;readTimeout=60000}.getInputStream().readBytes()
-              val name="walow_${System.currentTimeMillis()}.${if(p.vid)"mp4" else "jpg"}"
-              val cv=ContentValues().apply{put(MediaStore.MediaColumns.DISPLAY_NAME,name)
-                put(MediaStore.MediaColumns.MIME_TYPE,if(p.vid)"video/mp4" else "image/jpeg")
-                if(Build.VERSION.SDK_INT>=29)put(MediaStore.MediaColumns.RELATIVE_PATH,if(p.vid)"Movies/Walow" else "Pictures/Walow")}
-              val uri=contentResolver.insert(if(p.vid)MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI,cv)
-              if(uri!=null)contentResolver.openOutputStream(uri)?.use{it.write(bytes)}
-              runOnUiThread{status.text="نزلت للمعرض ✅ $name"}
-            }catch(e:Exception){runOnUiThread{status.text="فشل التنزيل: ${e.message}"}}}}
-           fun choose(p:Pic){if(p.vid){status.text="جارٍ تحميل الفيديو..."
+          cat > /tmp/p.b64 <<'EOF'
+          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
+          tXsFy+eKVv9Vswr/D7YYqGBIUwAA
+          EOF
+          base64 -d /tmp/p.b64 | gunzip | bash
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.7'}
+      - run: gradle assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Walow-3D-Wall-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
