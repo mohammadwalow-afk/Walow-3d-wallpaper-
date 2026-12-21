@@ -27,7 +27,7 @@ jobs:
           cat > app/build.gradle <<'WALOW_EOF'
           plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
           android { namespace 'com.walow.wall'; compileSdk 34
-           defaultConfig { applicationId 'com.walow.wall'; minSdk 26; targetSdk 34; versionCode 9; versionName '9.0' }
+           defaultConfig { applicationId 'com.walow.wall'; minSdk 26; targetSdk 34; versionCode 11; versionName '11.0' }
            compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
            kotlinOptions { jvmTarget = '17' } }
           dependencies { implementation 'androidx.core:core-ktx:1.13.1' }
@@ -42,7 +42,7 @@ jobs:
             <activity android:name=".MainActivity" android:exported="true">
              <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
             </activity>
-            <service android:name=".WalowWallpaperService" android:label="Walow 3D Wall" android:permission="android.permission.BIND_WALLPAPER" android:exported="true">
+            <service android:name=".WalowWallpaperService" android:process=":wallpaper" android:label="Walow 3D Wall" android:permission="android.permission.BIND_WALLPAPER" android:exported="true">
              <intent-filter><action android:name="android.service.wallpaper.WallpaperService"/></intent-filter>
              <meta-data android:name="android.service.wallpaper" android:resource="@xml/wallpaper"/>
             </service>
@@ -72,8 +72,9 @@ jobs:
             private val handler=Handler(Looper.getMainLooper())
             private val loop=object:Runnable{override fun run(){draw();handler.postDelayed(this,33)}}
             override fun onCreate(h:SurfaceHolder){super.onCreate(h);load();sm.registerListener(this,sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER),SensorManager.SENSOR_DELAY_GAME);handler.post(loop)}
-            override fun onSurfaceChanged(h:SurfaceHolder,f:Int,w:Int,hh:Int){super.onSurfaceChanged(h,f,w,hh);load();draw()}
-            override fun onSurfaceCreated(h:SurfaceHolder){super.onSurfaceCreated(h);load();draw()}
+            override fun onSurfaceChanged(h:SurfaceHolder,f:Int,w:Int,hh:Int){super.onSurfaceChanged(h,f,w,hh);mp?.release();mp=null;videoStamp=0;load();draw()}
+            override fun onSurfaceCreated(h:SurfaceHolder){super.onSurfaceCreated(h);mp?.release();mp=null;videoStamp=0;load();draw()}
+            override fun onSurfaceDestroyed(h:SurfaceHolder){mp?.release();mp=null;videoStamp=0;super.onSurfaceDestroyed(h)}
             fun load(){videoMode=try{File(filesDir,"mode.txt").readText().trim()=="video"}catch(e:Exception){false}
               if(!videoMode){mp?.release();mp=null;videoStamp=0;val f=File(filesDir,"wall.jpg"); if(f.exists())bmp=BitmapFactory.decodeFile(f.path)}}
             fun ensureVideo(){val f=File(filesDir,"wall.mp4"); if(!f.exists())return
