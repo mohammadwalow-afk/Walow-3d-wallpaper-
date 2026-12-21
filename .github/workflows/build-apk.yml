@@ -27,7 +27,7 @@ jobs:
           cat > app/build.gradle <<'WALOW_EOF'
           plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
           android { namespace 'com.walow.wall'; compileSdk 34
-           defaultConfig { applicationId 'com.walow.wall'; minSdk 26; targetSdk 34; versionCode 2; versionName '2.0' }
+           defaultConfig { applicationId 'com.walow.wall'; minSdk 26; targetSdk 34; versionCode 3; versionName '3.0' }
            compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
            kotlinOptions { jvmTarget = '17' } }
           dependencies { implementation 'androidx.core:core-ktx:1.13.1' }
@@ -70,7 +70,7 @@ jobs:
             private var bmp:Bitmap?=null; private var tx=0f; private var ty=0f; private var cx=0f; private var cy=0f
             private var visible=false; private val sm by lazy{getSystemService(SENSOR_SERVICE) as SensorManager}
             override fun onCreate(h:SurfaceHolder){super.onCreate(h);load()}
-            fun load(){val f=File(filesDir,"wall.jpg"); if(f.exists()) bmp=BitmapFactory.decodeFile(f.path)}
+            fun load(){val f=File(filesDir,"wall.jpg"); if(f.exists()){val o=BitmapFactory.Options().apply{inSampleSize=2}; bmp=BitmapFactory.decodeFile(f.path,o)}}
             override fun onVisibilityChanged(v:Boolean){visible=v;load()
               if(v){sm.registerListener(this,sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE),SensorManager.SENSOR_DELAY_GAME);draw()}
               else sm.unregisterListener(this)}
@@ -116,7 +116,7 @@ jobs:
             status=TextView(this).apply{text="مكتبات الصور: Openverse + NASA";setTextColor(Color.LTGRAY)}
             root.addView(status)
             val cats=HorizontalScrollView(this); val row=LinearLayout(this)
-            listOf("حيوانات" to "tiger","أساطير" to "dragon","طبيعة" to "mountain","فضاء" to "galaxy","أنمي" to "anime","سيارات" to "car").forEach{(name,q)->
+            listOf("حيوانات" to "tiger","أساطير" to "dragon","طبيعة" to "mountain","فضاء" to "galaxy","أنمي" to "anime","سيارات" to "car","مدن" to "city","بحر" to "ocean","غابة" to "forest","ذئب" to "wolf","أسد" to "lion","صقر" to "eagle","خيل" to "horse","ألعاب" to "game","نيون" to "neon","غروب" to "sunset","قمر" to "moon","شلال" to "waterfall").forEach{(name,q)->
              row.addView(Button(this).apply{text=name;setOnClickListener{nasa=(name=="فضاء");query=q;page=1;load(true)}})}
             cats.addView(row); root.addView(cats)
             val sr=LinearLayout(this); val input=EditText(this).apply{hint="ابحث: نمر، ذئب، تنين، مجرة";setTextColor(Color.WHITE);setHintTextColor(Color.GRAY);layoutParams=LinearLayout.LayoutParams(0,-2,1f)}
@@ -152,8 +152,11 @@ jobs:
               status.text="وصلت ${out.size} صورة • المجموع ${pics.size} • اضغط صورة لتثبيتها"}
             }catch(e:Exception){runOnUiThread{status.text="فشل الاتصال بالمكتبة: ${e.message}"}}}}
            fun choose(p:Pic){status.text="جارٍ تحميل الصورة بجودتها الكاملة..."
-            thread{try{URL(p.full).openConnection().apply{setRequestProperty("User-Agent","Walow3DWall/2.0")}.getInputStream().use{input->
-              File(filesDir,"wall.jpg").outputStream().use{input.copyTo(it)}}
+            thread{try{val raw=URL(p.full).openConnection().apply{setRequestProperty("User-Agent","Walow3DWall/2.0");connectTimeout=20000;readTimeout=30000}.getInputStream().use{BitmapFactory.decodeStream(it)}
+              if(raw==null)throw Exception("صورة غير صالحة")
+              val sc=minOf(1f,1440f/maxOf(raw.width,raw.height))
+              val bmp=if(sc<1f)Bitmap.createScaledBitmap(raw,(raw.width*sc).toInt(),(raw.height*sc).toInt(),true)else raw
+              File(filesDir,"wall.jpg").outputStream().use{bmp.compress(Bitmap.CompressFormat.JPEG,90,it)}
              runOnUiThread{status.text="تم الحفظ ✅ اضغط تثبيت خلفية حية";Toast.makeText(this,"تم حفظ الصورة",Toast.LENGTH_LONG).show();setLive()}
             }catch(e:Exception){runOnUiThread{status.text="فشل تحميل الصورة: ${e.message}"}}}}
            override fun onActivityResult(r:Int,c:Int,d:Intent?){super.onActivityResult(r,c,d);val uri:Uri=d?.data?:return
