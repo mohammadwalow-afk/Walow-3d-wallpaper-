@@ -9,6 +9,8 @@ jobs:
         run: |
           mkdir -p .
           cat > settings.gradle <<'WALOW_EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
           rootProject.name='WalowLiveWallpaper'
           include ':app'
           WALOW_EOF
