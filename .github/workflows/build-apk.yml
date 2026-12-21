@@ -1,0 +1,118 @@
+name: Build Walow APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create project files
+        run: |
+          mkdir -p .
+          cat > settings.gradle <<'WALOW_EOF'
+          rootProject.name='WalowLiveWallpaper'
+          include ':app'
+          WALOW_EOF
+          mkdir -p .
+          cat > build.gradle <<'WALOW_EOF'
+          plugins { id 'com.android.application' version '8.5.2' apply false; id 'org.jetbrains.kotlin.android' version '2.0.20' apply false }
+          WALOW_EOF
+          mkdir -p .
+          cat > gradle.properties <<'WALOW_EOF'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2g
+          WALOW_EOF
+          mkdir -p app
+          cat > app/build.gradle <<'WALOW_EOF'
+          plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
+          android { namespace 'com.walow.wall'; compileSdk 34
+           defaultConfig { applicationId 'com.walow.wall'; minSdk 26; targetSdk 34; versionCode 1; versionName '1.0' } }
+          dependencies { implementation 'androidx.core:core-ktx:1.13.1' }
+          WALOW_EOF
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'WALOW_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+           <uses-feature android:name="android.software.live_wallpaper" android:required="true"/>
+           <application android:label="Walow 3D Wall" android:theme="@android:style/Theme.Material.NoActionBar">
+            <activity android:name=".MainActivity" android:exported="true">
+             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+            </activity>
+            <service android:name=".WalowWallpaperService" android:label="Walow 3D Wall" android:permission="android.permission.BIND_WALLPAPER" android:exported="true">
+             <intent-filter><action android:name="android.service.wallpaper.WallpaperService"/></intent-filter>
+             <meta-data android:name="android.service.wallpaper" android:resource="@xml/wallpaper"/>
+            </service>
+           </application>
+          </manifest>
+          WALOW_EOF
+          mkdir -p app/src/main/res/values
+          cat > app/src/main/res/values/strings.xml <<'WALOW_EOF'
+          <resources><string name="app_name">Walow 3D Wall</string></resources>
+          WALOW_EOF
+          mkdir -p app/src/main/res/xml
+          cat > app/src/main/res/xml/wallpaper.xml <<'WALOW_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <wallpaper xmlns:android="http://schemas.android.com/apk/res/android" android:description="@string/app_name"/>
+          WALOW_EOF
+          mkdir -p app/src/main/java/com/walow/wall
+          cat > app/src/main/java/com/walow/wall/MainActivity.kt <<'WALOW_EOF'
+          package com.walow.wall
+          import android.app.Activity; import android.app.WallpaperManager; import android.content.*
+          import android.net.Uri; import android.os.Bundle; import android.widget.*
+          import java.io.File
+          class MainActivity:Activity(){
+           override fun onCreate(b:Bundle?){super.onCreate(b)
+            val lay=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(48,80,48,48)}
+            lay.addView(TextView(this).apply{text="Walow 3D Wall";textSize=30f})
+            lay.addView(Button(this).apply{text="1) اختر صورة الخلفية";setOnClickListener{
+              startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},7)}})
+            lay.addView(Button(this).apply{text="2) تثبيت خلفية حية متحركة";setOnClickListener{
+              startActivity(Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(
+                WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,ComponentName(this@MainActivity,WalowWallpaperService::class.java)))}})
+            setContentView(lay)}
+           override fun onActivityResult(r:Int,c:Int,d:Intent?){super.onActivityResult(r,c,d)
+            val uri:Uri=d?.data?:return
+            contentResolver.openInputStream(uri)?.use{input->File(filesDir,"wall.jpg").outputStream().use{input.copyTo(it)}}
+            Toast.makeText(this,"تم حفظ الصورة، الآن اضغط تثبيت",Toast.LENGTH_LONG).show()}
+          }
+          WALOW_EOF
+          mkdir -p app/src/main/java/com/walow/wall
+          cat > app/src/main/java/com/walow/wall/WalowWallpaperService.kt <<'WALOW_EOF'
+          package com.walow.wall
+          import android.graphics.*; import android.hardware.*; import android.service.wallpaper.WallpaperService
+          import android.view.SurfaceHolder; import java.io.File
+          import kotlin.math.max
+          class WalowWallpaperService:WallpaperService(){
+           override fun onCreateEngine():Engine=WalowEngine()
+           inner class WalowEngine:Engine(),SensorEventListener{
+            private var bmp:Bitmap?=null; private var tx=0f; private var ty=0f; private var cx=0f; private var cy=0f
+            private var visible=false; private val sm by lazy{getSystemService(SENSOR_SERVICE) as SensorManager}
+            override fun onCreate(h:SurfaceHolder){super.onCreate(h);load()}
+            fun load(){val f=File(filesDir,"wall.jpg"); if(f.exists()) bmp=BitmapFactory.decodeFile(f.path)}
+            override fun onVisibilityChanged(v:Boolean){visible=v;load()
+              if(v){sm.registerListener(this,sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE),SensorManager.SENSOR_DELAY_GAME);draw()}
+              else sm.unregisterListener(this)}
+            override fun onSensorChanged(e:SensorEvent){ // ميلان الهاتف
+              tx=(tx+e.values[1]*0.012f).coerceIn(-1f,1f); ty=(ty-e.values[0]*0.012f).coerceIn(-1f,1f); draw()}
+            override fun onAccuracyChanged(s:Sensor?,a:Int){}
+            override fun onOffsetsChanged(x:Float,y:Float,xs:Float,ys:Float,xp:Int,yp:Int){tx=(x-0.5f)*2;draw()} // تمرير الشاشة الرئيسية
+            fun draw(){if(!visible)return; val holder=surfaceHolder; var c:Canvas?=null
+              try{c=holder.lockCanvas()?:return; cx+=(tx-cx)*0.08f; cy+=(ty-cy)*0.08f
+                c.drawColor(Color.BLACK); val b=bmp?:return
+                val scale=max(c.width*1.18f/b.width,c.height*1.18f/b.height)
+                val w=b.width*scale; val h=b.height*scale
+                val left=(c.width-w)/2 - cx*55f; val top=(c.height-h)/2 - cy*55f
+                c.drawBitmap(b,null,RectF(left,top,left+w,top+h),Paint(Paint.FILTER_BITMAP_FLAG))
+              }finally{if(c!=null)holder.unlockCanvasAndPost(c)}}
+            override fun onDestroy(){sm.unregisterListener(this);super.onDestroy()}
+           }
+          }
+          WALOW_EOF
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.7'}
+      - run: gradle assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Walow-3D-Wall-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
