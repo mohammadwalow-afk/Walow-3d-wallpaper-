@@ -108,7 +108,7 @@ jobs:
           data class Pic(val thumb:String,val full:String)
           class MainActivity:Activity(){
            val pics=mutableListOf<Pic>(); lateinit var grid:GridView; lateinit var status:TextView
-           var query="white tiger wolf lion"; var page=1; var nasa=false
+           var query="tiger"; var page=1; var nasa=false
            val cache=mutableMapOf<String,Bitmap>()
            override fun onCreate(b:Bundle?){super.onCreate(b)
             val root=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setBackgroundColor(Color.rgb(3,8,22));setPadding(24,36,24,12)}
@@ -116,7 +116,7 @@ jobs:
             status=TextView(this).apply{text="مكتبات الصور: Openverse + NASA";setTextColor(Color.LTGRAY)}
             root.addView(status)
             val cats=HorizontalScrollView(this); val row=LinearLayout(this)
-            listOf("حيوانات" to "white tiger wolf lion animal","أساطير" to "dragon fantasy mythical","طبيعة" to "mountain waterfall nature","فضاء" to "galaxy nebula planet","أنمي" to "anime city night","سيارات" to "sports car night").forEach{(name,q)->
+            listOf("حيوانات" to "tiger","أساطير" to "dragon","طبيعة" to "mountain","فضاء" to "galaxy","أنمي" to "anime","سيارات" to "car").forEach{(name,q)->
              row.addView(Button(this).apply{text=name;setOnClickListener{nasa=(name=="فضاء");query=q;page=1;load(true)}})}
             cats.addView(row); root.addView(cats)
             val sr=LinearLayout(this); val input=EditText(this).apply{hint="ابحث: نمر، ذئب، تنين، مجرة";setTextColor(Color.WHITE);setHintTextColor(Color.GRAY);layoutParams=LinearLayout.LayoutParams(0,-2,1f)}
@@ -139,7 +139,7 @@ jobs:
             thread{try{
              val q=URLEncoder.encode(query,"UTF-8")
              val url=if(nasa)"https://images-api.nasa.gov/search?q=$q&media_type=image&page_size=30&page=$page"
-                     else "https://wallhaven.cc/api/v1/search?q=$q&purity=100&sorting=toplist&page=$page"
+                     else "https://wallhaven.cc/api/v1/search?q=$q&purity=100&sorting=views&page=$page"
              val txt=URL(url).openConnection().apply{setRequestProperty("User-Agent","Walow3DWall/2.0");connectTimeout=15000;readTimeout=15000}.getInputStream().bufferedReader().readText()
              val out=mutableListOf<Pic>(); val j=JSONObject(txt)
              if(nasa){val items=j.getJSONObject("collection").getJSONArray("items")
