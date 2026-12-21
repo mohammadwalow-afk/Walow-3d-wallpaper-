@@ -27,7 +27,7 @@ jobs:
           cat > app/build.gradle <<'WALOW_EOF'
           plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
           android { namespace 'com.walow.wall'; compileSdk 34
-           defaultConfig { applicationId 'com.walow.wall'; minSdk 26; targetSdk 34; versionCode 4; versionName '4.0' }
+           defaultConfig { applicationId 'com.walow.wall'; minSdk 26; targetSdk 34; versionCode 5; versionName '5.0' }
            compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
            kotlinOptions { jvmTarget = '17' } }
           dependencies { implementation 'androidx.core:core-ktx:1.13.1' }
@@ -71,24 +71,33 @@ jobs:
             private var visible=false; private val sm by lazy{getSystemService(SENSOR_SERVICE) as SensorManager}
             private val handler=Handler(Looper.getMainLooper())
             private val loop=object:Runnable{override fun run(){draw();handler.postDelayed(this,33)}}
-            override fun onCreate(h:SurfaceHolder){super.onCreate(h);load();handler.post(loop)}
+            override fun onCreate(h:SurfaceHolder){super.onCreate(h);load();sm.registerListener(this,sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER),SensorManager.SENSOR_DELAY_GAME);handler.post(loop)}
             override fun onSurfaceChanged(h:SurfaceHolder,f:Int,w:Int,hh:Int){super.onSurfaceChanged(h,f,w,hh);load();draw()}
             override fun onSurfaceCreated(h:SurfaceHolder){super.onSurfaceCreated(h);load();draw()}
-            fun load(){val f=File(filesDir,"wall.jpg"); if(f.exists()){val o=BitmapFactory.Options().apply{inSampleSize=2}; bmp=BitmapFactory.decodeFile(f.path,o)}}
+            fun load(){val f=File(filesDir,"wall.jpg"); if(f.exists()){bmp=BitmapFactory.decodeFile(f.path)}}
             override fun onVisibilityChanged(v:Boolean){visible=v;load()
               if(v){sm.registerListener(this,sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER),SensorManager.SENSOR_DELAY_GAME);draw()}
               else sm.unregisterListener(this)}
             override fun onSensorChanged(e:SensorEvent){ // ميلان الهاتف
               tx=(-e.values[0]/5f).coerceIn(-1f,1f); ty=((e.values[1]-5f)/5f).coerceIn(-1f,1f)}
             override fun onAccuracyChanged(s:Sensor?,a:Int){}
-            override fun onOffsetsChanged(x:Float,y:Float,xs:Float,ys:Float,xp:Int,yp:Int){tx=(x-0.5f)*2;draw()} // تمرير الشاشة الرئيسية
+            override fun onOffsetsChanged(x:Float,y:Float,xs:Float,ys:Float,xp:Int,yp:Int){} // تمرير الشاشة الرئيسية
             fun draw(){ val holder=surfaceHolder; var c:Canvas?=null
               try{c=holder.lockCanvas()?:return; cx+=(tx-cx)*0.08f; cy+=(ty-cy)*0.08f
                 c.drawColor(Color.rgb(3,10,35)); val b=bmp?:run{val p=Paint();p.color=Color.rgb(0,102,255);p.textSize=64f;p.textAlign=Paint.Align.CENTER;c.drawText("Walow 3D Wall",c.width/2f,c.height/2f,p);return}
-                val scale=max(c.width*1.18f/b.width,c.height*1.18f/b.height)
+                val paint=Paint(Paint.FILTER_BITMAP_FLAG)
+                // طبقة خلفية ضبابية تتحرك عكس الاتجاه
+                val s1=max(c.width*1.35f/b.width,c.height*1.35f/b.height); val w1=b.width*s1; val h1=b.height*s1
+                paint.alpha=110; c.drawBitmap(b,null,RectF((c.width-w1)/2+cx*35f,(c.height-h1)/2+cy*35f,(c.width+w1)/2+cx*35f,(c.height+h1)/2+cy*35f),paint); paint.alpha=255
+                // الطبقة الرئيسية بحجم طبيعي تقريبا
+                val scale=max(c.width*1.10f/b.width,c.height*1.10f/b.height)
                 val w=b.width*scale; val h=b.height*scale
-                val left=(c.width-w)/2 - cx*55f; val top=(c.height-h)/2 - cy*55f
-                c.drawBitmap(b,null,RectF(left,top,left+w,top+h),Paint(Paint.FILTER_BITMAP_FLAG))
+                val left=(c.width-w)/2 - cx*70f; val top=(c.height-h)/2 - cy*70f
+                c.drawBitmap(b,null,RectF(left,top,left+w,top+h),paint)
+                // طبقة أمامية: نجوم تتحرك أسرع
+                val sp=Paint(); sp.color=Color.WHITE
+                for(i in 0 until 70){val px=((i*137)%1000)/1000f*c.width - cx*130f; val py=((i*251)%1000)/1000f*c.height - cy*130f
+                  sp.alpha=60+(i*37)%140; c.drawCircle(px,py,1.5f+(i%3),sp)}
               }finally{if(c!=null)holder.unlockCanvasAndPost(c)}}
             override fun onDestroy(){handler.removeCallbacks(loop);sm.unregisterListener(this);super.onDestroy()}
            }
@@ -158,9 +167,9 @@ jobs:
            fun choose(p:Pic){status.text="جارٍ تحميل الصورة بجودتها الكاملة..."
             thread{try{val raw=URL(p.full).openConnection().apply{setRequestProperty("User-Agent","Walow3DWall/2.0");connectTimeout=20000;readTimeout=30000}.getInputStream().use{BitmapFactory.decodeStream(it)}
               if(raw==null)throw Exception("صورة غير صالحة")
-              val sc=minOf(1f,1440f/maxOf(raw.width,raw.height))
+              val sc=minOf(1f,2400f/maxOf(raw.width,raw.height))
               val bmp=if(sc<1f)Bitmap.createScaledBitmap(raw,(raw.width*sc).toInt(),(raw.height*sc).toInt(),true)else raw
-              File(filesDir,"wall.jpg").outputStream().use{bmp.compress(Bitmap.CompressFormat.JPEG,90,it)}
+              File(filesDir,"wall.jpg").outputStream().use{bmp.compress(Bitmap.CompressFormat.JPEG,95,it)}
              runOnUiThread{status.text="تم الحفظ ✅ اضغط تثبيت خلفية حية";Toast.makeText(this,"تم حفظ الصورة",Toast.LENGTH_LONG).show();setLive()}
             }catch(e:Exception){runOnUiThread{status.text="فشل تحميل الصورة: ${e.message}"}}}}
            override fun onActivityResult(r:Int,c:Int,d:Intent?){super.onActivityResult(r,c,d);val uri:Uri=d?.data?:return
