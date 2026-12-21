@@ -27,7 +27,7 @@ jobs:
           cat > app/build.gradle <<'WALOW_EOF'
           plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
           android { namespace 'com.walow.wall'; compileSdk 34
-           defaultConfig { applicationId 'com.walow.wall'; minSdk 26; targetSdk 34; versionCode 11; versionName '11.0' }
+           defaultConfig { applicationId 'com.walow.wall'; minSdk 26; targetSdk 34; versionCode 12; versionName '12.0' }
            compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
            kotlinOptions { jvmTarget = '17' } }
           dependencies { implementation 'androidx.core:core-ktx:1.13.1' }
@@ -62,7 +62,7 @@ jobs:
           cat > app/src/main/java/com/walow/wall/WalowWallpaperService.kt <<'WALOW_EOF'
           package com.walow.wall
           import android.graphics.*; import android.hardware.*; import android.service.wallpaper.WallpaperService
-          import android.view.SurfaceHolder; import java.io.File; import android.os.*; import android.media.MediaPlayer
+          import android.view.SurfaceHolder; import java.io.File; import android.os.*; import android.media.MediaPlayer; import java.net.URL; import kotlin.concurrent.thread
           import kotlin.math.max
           class WalowWallpaperService:WallpaperService(){
            override fun onCreateEngine():Engine=WalowEngine()
@@ -70,7 +70,19 @@ jobs:
             private var bmp:Bitmap?=null; private var tx=0f; private var ty=0f; private var cx=0f; private var cy=0f
             private var visible=false; private var mp:MediaPlayer?=null; private var videoStamp=0L; private var videoMode=false; private val sm by lazy{getSystemService(SENSOR_SERVICE) as SensorManager}
             private val handler=Handler(Looper.getMainLooper())
-            private val loop=object:Runnable{override fun run(){draw();handler.postDelayed(this,33)}}
+            private private var tick=0
+            val loop=object:Runnable{override fun run(){draw();if(++tick%900==0)checkAuto();handler.postDelayed(this,33)}}
+            fun checkAuto(){try{if(File(filesDir,"auto.txt").readText().trim()!="on")return
+              val last=try{File(filesDir,"last.txt").readText().trim().toLong()}catch(e:Exception){0L}
+              if(System.currentTimeMillis()-last<3600000)return
+              val favs=File(filesDir,"favs.txt").readLines().map{it.split("|")}.filter{it.size>=3&&it[2]=="0"}
+              if(favs.isEmpty())return
+              File(filesDir,"last.txt").writeText(System.currentTimeMillis().toString())
+              val pick=favs[((System.currentTimeMillis()/3600000)%favs.size).toInt()]
+              thread{try{val raw=URL(pick[1]).openConnection().apply{setRequestProperty("User-Agent","Walow3DWall/2.0");connectTimeout=20000;readTimeout=30000}.getInputStream().use{BitmapFactory.decodeStream(it)}
+                if(raw!=null){File(filesDir,"wall.jpg").outputStream().use{raw.compress(Bitmap.CompressFormat.JPEG,95,it)}
+                 File(filesDir,"mode.txt").writeText("image");handler.post{load()}}}catch(e:Exception){}}
+             }catch(e:Exception){}}
             override fun onCreate(h:SurfaceHolder){super.onCreate(h);load();sm.registerListener(this,sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER),SensorManager.SENSOR_DELAY_GAME);handler.post(loop)}
             override fun onSurfaceChanged(h:SurfaceHolder,f:Int,w:Int,hh:Int){super.onSurfaceChanged(h,f,w,hh);mp?.release();mp=null;videoStamp=0;load();draw()}
             override fun onSurfaceCreated(h:SurfaceHolder){super.onSurfaceCreated(h);mp?.release();mp=null;videoStamp=0;load();draw()}
@@ -81,7 +93,9 @@ jobs:
               if(mp!=null&&videoStamp==f.lastModified()){if(visible&&!mp!!.isPlaying)mp!!.start();return}
               mp?.release(); videoStamp=f.lastModified()
               mp=MediaPlayer().apply{setDataSource(f.path);setSurface(surfaceHolder.surface);isLooping=true;setVolume(0f,0f)
-                setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING);prepare();if(visible)start()}}
+                setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING);prepare()
+                try{playbackParams=playbackParams.setSpeed(File(filesDir,"speed.txt").readText().trim().toFloat())}catch(e:Exception){}
+                if(visible)start()}}
             override fun onVisibilityChanged(v:Boolean){visible=v;load()
               if(v){sm.registerListener(this,sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER),SensorManager.SENSOR_DELAY_GAME);draw()}
               else{sm.unregisterListener(this);try{if(mp?.isPlaying==true)mp?.pause()}catch(e:Exception){}}}
@@ -117,7 +131,8 @@ jobs:
           import android.content.*
           import android.graphics.*
           import android.net.Uri
-          import android.os.Bundle
+          import android.os.*
+          import android.provider.MediaStore
           import android.view.*
           import android.widget.*
           import org.json.JSONObject
@@ -148,13 +163,19 @@ jobs:
             root.addView(sr)
             grid=GridView(this).apply{numColumns=3;verticalSpacing=8;horizontalSpacing=8;layoutParams=LinearLayout.LayoutParams(-1,0,1f)}
             grid.adapter=Adapter(); root.addView(grid)
-            grid.setOnItemClickListener{_,_,pos,_ -> choose(pics[pos])}
+            grid.setOnItemClickListener{_,_,pos,_ -> preview(pics[pos])}
+            grid.setOnItemLongClickListener{_,_,pos,_ -> toggleFav(pics[pos]);true}
             val bottom=LinearLayout(this)
             bottom.addView(Button(this).apply{text="المزيد من الصور";layoutParams=LinearLayout.LayoutParams(0,-2,1f);setOnClickListener{page++;load(false)}})
             bottom.addView(Button(this).apply{text="من هاتفي";setOnClickListener{startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="image/*";addCategory(Intent.CATEGORY_OPENABLE)},7)}})
             bottom.addView(Button(this).apply{text="🎬 فيديو";setOnClickListener{startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{type="video/*";addCategory(Intent.CATEGORY_OPENABLE)},8)}})
             bottom.addView(Button(this).apply{text="تثبيت خلفية حية";setOnClickListener{setLive()}})
-            root.addView(bottom); setContentView(root); load(true)
+            root.addView(bottom)
+            val row2=LinearLayout(this)
+            row2.addView(Button(this).apply{text="❤️ المفضلة";layoutParams=LinearLayout.LayoutParams(0,-2,1f);setOnClickListener{showFavs()}})
+            row2.addView(Button(this).apply{text="⏰ تلقائي كل ساعة";layoutParams=LinearLayout.LayoutParams(0,-2,1f);setOnClickListener{toggleAuto(this)}})
+            row2.addView(Button(this).apply{text="🐢 سرعة الفيديو";layoutParams=LinearLayout.LayoutParams(0,-2,1f);setOnClickListener{cycleSpeed()}})
+            root.addView(row2); setContentView(root); load(true)
            }
            fun setLive(){startActivity(Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT,ComponentName(this,WalowWallpaperService::class.java)))}
            fun load(clear:Boolean){status.text="جارٍ جلب الصور من المكتبة... صفحة $page"
@@ -178,46 +199,34 @@ jobs:
              runOnUiThread{if(clear)pics.clear();pics.addAll(out);(grid.adapter as Adapter).notifyDataSetChanged()
               status.text="وصلت ${out.size} ${if(videoLib)"فيديو" else "صورة"} • المجموع ${pics.size} • اضغط لتثبيتها"}
             }catch(e:Exception){runOnUiThread{status.text="فشل الاتصال بالمكتبة: ${e.message}"}}}}
+           fun favFile()=File(filesDir,"favs.txt")
+           fun readFavs():MutableList<Pic>{val out=mutableListOf<Pic>();try{favFile().readLines().forEach{val a=it.split("|");if(a.size>=3)out.add(Pic(a[0],a[1],a[2]=="1"))}}catch(e:Exception){};return out}
+           fun toggleFav(p:Pic){val f=readFavs();val ex=f.firstOrNull{it.full==p.full}
+             if(ex!=null){f.remove(ex);status.text="انشالت من المفضلة 💔"}else{f.add(p);status.text="انضافت للمفضلة ❤️"}
+             favFile().writeText(f.joinToString("\n"){"${it.thumb}|${it.full}|${if(it.vid)1 else 0}"})}
+           fun showFavs(){val f=readFavs();pics.clear();pics.addAll(f);(grid.adapter as Adapter).notifyDataSetChanged()
+             status.text=if(f.isEmpty())"المفضلة فاضية، اضغط مطولا على أي صورة ❤️" else "مفضلتك: ${f.size} • اضغط للمعاينة"}
+           fun toggleAuto(b:Button){val on=try{File(filesDir,"auto.txt").readText().trim()=="on"}catch(e:Exception){false}
+             File(filesDir,"auto.txt").writeText(if(on)"off" else "on");File(filesDir,"last.txt").writeText("0")
+             status.text=if(on)"التبديل التلقائي وقف ⏸" else "التبديل التلقائي اشتغل ⏰ يبدل كل ساعة من صور المفضلة"}
+           fun cycleSpeed(){val cur=try{File(filesDir,"speed.txt").readText().trim().toFloat()}catch(e:Exception){1f}
+             val next=when(cur){0.5f->1f;1f->1.5f;1.5f->2f;else->0.5f}
+             File(filesDir,"speed.txt").writeText(next.toString());status.text="سرعة الفيديو: ${next}x 🎬"}
+           fun preview(p:Pic){val iv=ImageView(this).apply{adjustViewBounds=true;setBackgroundColor(Color.BLACK)}
+             thread{try{val b=BitmapFactory.decodeStream(URL(p.thumb).openConnection().apply{setRequestProperty("User-Agent","Walow3DWall/2.0")}.getInputStream())
+               if(b!=null)runOnUiThread{iv.setImageBitmap(b)}}catch(e:Exception){}}
+             AlertDialog.Builder(this).setTitle(if(p.vid)"🎬 معاينة فيديو" else "🖼 معاينة").setView(iv)
+              .setPositiveButton("تثبيت خلفية"){_,_->choose(p)}
+              .setNeutralButton("❤️ مفضلة"){_,_->toggleFav(p)}
+              .setNegativeButton("⬇ تنزيل للمعرض"){_,_->downloadGallery(p)}.show()}
+           fun downloadGallery(p:Pic){status.text="جارٍ التنزيل للمعرض..."
+            thread{try{val bytes=URL(p.full).openConnection().apply{setRequestProperty("User-Agent","Walow3DWall/2.0");connectTimeout=20000;readTimeout=60000}.getInputStream().readBytes()
+              val name="walow_${System.currentTimeMillis()}.${if(p.vid)"mp4" else "jpg"}"
+              val cv=ContentValues().apply{put(MediaStore.MediaColumns.DISPLAY_NAME,name)
+                put(MediaStore.MediaColumns.MIME_TYPE,if(p.vid)"video/mp4" else "image/jpeg")
+                if(Build.VERSION.SDK_INT>=29)put(MediaStore.MediaColumns.RELATIVE_PATH,if(p.vid)"Movies/Walow" else "Pictures/Walow")}
+              val uri=contentResolver.insert(if(p.vid)MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI,cv)
+              if(uri!=null)contentResolver.openOutputStream(uri)?.use{it.write(bytes)}
+              runOnUiThread{status.text="نزلت للمعرض ✅ $name"}
+            }catch(e:Exception){runOnUiThread{status.text="فشل التنزيل: ${e.message}"}}}}
            fun choose(p:Pic){if(p.vid){status.text="جارٍ تحميل الفيديو..."
-            thread{try{val conn=URL(p.full).openConnection().apply{setRequestProperty("User-Agent","Walow3DWall/2.0");connectTimeout=20000;readTimeout=60000}
-              conn.getInputStream().use{input->File(filesDir,"wall.mp4").outputStream().use{input.copyTo(it)}}
-              File(filesDir,"mode.txt").writeText("video")
-              runOnUiThread{status.text="تم حفظ الفيديو 🎬";setLive()}
-            }catch(e:Exception){runOnUiThread{status.text="فشل تحميل الفيديو: ${e.message}"}}};return}
-            status.text="جارٍ تحميل الصورة بجودتها الكاملة..."
-            thread{try{val raw=URL(p.full).openConnection().apply{setRequestProperty("User-Agent","Walow3DWall/2.0");connectTimeout=20000;readTimeout=30000}.getInputStream().use{BitmapFactory.decodeStream(it)}
-              if(raw==null)throw Exception("صورة غير صالحة")
-              val sc=minOf(1f,2400f/maxOf(raw.width,raw.height))
-              val bmp=if(sc<1f)Bitmap.createScaledBitmap(raw,(raw.width*sc).toInt(),(raw.height*sc).toInt(),true)else raw
-              File(filesDir,"wall.jpg").outputStream().use{bmp.compress(Bitmap.CompressFormat.JPEG,95,it)};File(filesDir,"mode.txt").writeText("image")
-             runOnUiThread{status.text="تم الحفظ ✅ اضغط تثبيت خلفية حية";Toast.makeText(this,"تم حفظ الصورة",Toast.LENGTH_LONG).show();setLive()}
-            }catch(e:Exception){runOnUiThread{status.text="فشل تحميل الصورة: ${e.message}"}}}}
-           override fun onActivityResult(r:Int,c:Int,d:Intent?){super.onActivityResult(r,c,d);val uri:Uri=d?.data?:return
-            if(r==8){status.text="جارٍ نسخ الفيديو...";thread{contentResolver.openInputStream(uri)?.use{input->File(filesDir,"wall.mp4").outputStream().use{input.copyTo(it)}}
-              File(filesDir,"mode.txt").writeText("video");runOnUiThread{status.text="تم حفظ الفيديو 🎬";setLive()}};return}
-            contentResolver.openInputStream(uri)?.use{input->File(filesDir,"wall.jpg").outputStream().use{input.copyTo(it)}}
-            File(filesDir,"mode.txt").writeText("image");status.text="تم حفظ صورة هاتفك ✅";setLive()}
-           inner class Adapter:BaseAdapter(){
-            override fun getCount()=pics.size; override fun getItem(p:Int)=pics[p]; override fun getItemId(p:Int)=p.toLong()
-            override fun getView(pos:Int,old:View?,parent:ViewGroup):View{
-             val iv=(old as? ImageView)?:ImageView(this@MainActivity).apply{layoutParams=AbsListView.LayoutParams(-1,430);scaleType=ImageView.ScaleType.CENTER_CROP;setBackgroundColor(Color.DKGRAY)}
-             val u=pics[pos].thumb; iv.tag=u; val bm=cache[u]
-             if(bm!=null)iv.setImageBitmap(bm) else {iv.setImageBitmap(null);thread{try{
-               val b=BitmapFactory.decodeStream(URL(u).openConnection().apply{setRequestProperty("User-Agent","Walow3DWall/2.0")}.getInputStream())
-               if(b!=null){cache[u]=b;runOnUiThread{if(iv.tag==u)iv.setImageBitmap(b)}} }catch(e:Exception){}}}
-             return iv}
-           }
-          }
-          WALOW_EOF
-          mkdir -p app/src/main/res/mipmap-xxhdpi
-          tr -d ' \n\r' < icon.b64 | base64 -d > app/src/main/res/mipmap-xxhdpi/ic_launcher.png
-          ls -lh app/src/main/res/mipmap-xxhdpi/
-      - uses: actions/setup-java@v4
-        with: {distribution: temurin, java-version: '17'}
-      - uses: gradle/actions/setup-gradle@v4
-        with: {gradle-version: '8.7'}
-      - run: gradle assembleDebug --stacktrace
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Walow-3D-Wall-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
