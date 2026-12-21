@@ -27,7 +27,7 @@ jobs:
           cat > app/build.gradle <<'WALOW_EOF'
           plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
           android { namespace 'com.walow.wall'; compileSdk 34
-           defaultConfig { applicationId 'com.walow.wall'; minSdk 26; targetSdk 34; versionCode 3; versionName '3.0' }
+           defaultConfig { applicationId 'com.walow.wall'; minSdk 26; targetSdk 34; versionCode 4; versionName '4.0' }
            compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
            kotlinOptions { jvmTarget = '17' } }
           dependencies { implementation 'androidx.core:core-ktx:1.13.1' }
@@ -62,23 +62,27 @@ jobs:
           cat > app/src/main/java/com/walow/wall/WalowWallpaperService.kt <<'WALOW_EOF'
           package com.walow.wall
           import android.graphics.*; import android.hardware.*; import android.service.wallpaper.WallpaperService
-          import android.view.SurfaceHolder; import java.io.File
+          import android.view.SurfaceHolder; import java.io.File; import android.os.*
           import kotlin.math.max
           class WalowWallpaperService:WallpaperService(){
            override fun onCreateEngine():Engine=WalowEngine()
            inner class WalowEngine:Engine(),SensorEventListener{
             private var bmp:Bitmap?=null; private var tx=0f; private var ty=0f; private var cx=0f; private var cy=0f
             private var visible=false; private val sm by lazy{getSystemService(SENSOR_SERVICE) as SensorManager}
-            override fun onCreate(h:SurfaceHolder){super.onCreate(h);load()}
+            private val handler=Handler(Looper.getMainLooper())
+            private val loop=object:Runnable{override fun run(){draw();handler.postDelayed(this,33)}}
+            override fun onCreate(h:SurfaceHolder){super.onCreate(h);load();handler.post(loop)}
+            override fun onSurfaceChanged(h:SurfaceHolder,f:Int,w:Int,hh:Int){super.onSurfaceChanged(h,f,w,hh);load();draw()}
+            override fun onSurfaceCreated(h:SurfaceHolder){super.onSurfaceCreated(h);load();draw()}
             fun load(){val f=File(filesDir,"wall.jpg"); if(f.exists()){val o=BitmapFactory.Options().apply{inSampleSize=2}; bmp=BitmapFactory.decodeFile(f.path,o)}}
             override fun onVisibilityChanged(v:Boolean){visible=v;load()
-              if(v){sm.registerListener(this,sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE),SensorManager.SENSOR_DELAY_GAME);draw()}
+              if(v){sm.registerListener(this,sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER),SensorManager.SENSOR_DELAY_GAME);draw()}
               else sm.unregisterListener(this)}
             override fun onSensorChanged(e:SensorEvent){ // ميلان الهاتف
-              tx=(tx+e.values[1]*0.012f).coerceIn(-1f,1f); ty=(ty-e.values[0]*0.012f).coerceIn(-1f,1f); draw()}
+              tx=(-e.values[0]/5f).coerceIn(-1f,1f); ty=((e.values[1]-5f)/5f).coerceIn(-1f,1f)}
             override fun onAccuracyChanged(s:Sensor?,a:Int){}
             override fun onOffsetsChanged(x:Float,y:Float,xs:Float,ys:Float,xp:Int,yp:Int){tx=(x-0.5f)*2;draw()} // تمرير الشاشة الرئيسية
-            fun draw(){if(!visible)return; val holder=surfaceHolder; var c:Canvas?=null
+            fun draw(){ val holder=surfaceHolder; var c:Canvas?=null
               try{c=holder.lockCanvas()?:return; cx+=(tx-cx)*0.08f; cy+=(ty-cy)*0.08f
                 c.drawColor(Color.rgb(3,10,35)); val b=bmp?:run{val p=Paint();p.color=Color.rgb(0,102,255);p.textSize=64f;p.textAlign=Paint.Align.CENTER;c.drawText("Walow 3D Wall",c.width/2f,c.height/2f,p);return}
                 val scale=max(c.width*1.18f/b.width,c.height*1.18f/b.height)
@@ -86,7 +90,7 @@ jobs:
                 val left=(c.width-w)/2 - cx*55f; val top=(c.height-h)/2 - cy*55f
                 c.drawBitmap(b,null,RectF(left,top,left+w,top+h),Paint(Paint.FILTER_BITMAP_FLAG))
               }finally{if(c!=null)holder.unlockCanvasAndPost(c)}}
-            override fun onDestroy(){sm.unregisterListener(this);super.onDestroy()}
+            override fun onDestroy(){handler.removeCallbacks(loop);sm.unregisterListener(this);super.onDestroy()}
            }
           }
           WALOW_EOF
