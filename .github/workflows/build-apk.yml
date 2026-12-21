@@ -139,14 +139,14 @@ jobs:
             thread{try{
              val q=URLEncoder.encode(query,"UTF-8")
              val url=if(nasa)"https://images-api.nasa.gov/search?q=$q&media_type=image&page_size=30&page=$page"
-                     else "https://api.openverse.org/v1/images/?q=$q&page=$page&page_size=30&license_type=all"
+                     else "https://wallhaven.cc/api/v1/search?q=$q&purity=100&sorting=toplist&page=$page"
              val txt=URL(url).openConnection().apply{setRequestProperty("User-Agent","Walow3DWall/2.0");connectTimeout=15000;readTimeout=15000}.getInputStream().bufferedReader().readText()
              val out=mutableListOf<Pic>(); val j=JSONObject(txt)
              if(nasa){val items=j.getJSONObject("collection").getJSONArray("items")
               for(i in 0 until items.length()){val links=items.getJSONObject(i).optJSONArray("links")?:continue
                if(links.length()>0){val u=links.getJSONObject(0).optString("href"); if(u.isNotEmpty())out.add(Pic(u,u))}}
-             }else{val items=j.getJSONArray("results")
-              for(i in 0 until items.length()){val o=items.getJSONObject(i);val full=o.optString("url");val th=o.optString("thumbnail",full)
+             }else{val items=j.getJSONArray("data")
+              for(i in 0 until items.length()){val o=items.getJSONObject(i);val full=o.optString("path");val th=o.optJSONObject("thumbs")?.optString("large",full)?:full
                if(full.isNotEmpty())out.add(Pic(th,full))}}
              runOnUiThread{if(clear)pics.clear();pics.addAll(out);(grid.adapter as Adapter).notifyDataSetChanged()
               status.text="وصلت ${out.size} صورة • المجموع ${pics.size} • اضغط صورة لتثبيتها"}
