@@ -27,7 +27,7 @@ jobs:
           cat > app/build.gradle <<'WALOW_EOF'
           plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
           android { namespace 'com.walow.wall'; compileSdk 34
-           defaultConfig { applicationId 'com.walow.wall'; minSdk 26; targetSdk 34; versionCode 8; versionName '8.0' }
+           defaultConfig { applicationId 'com.walow.wall'; minSdk 26; targetSdk 34; versionCode 9; versionName '9.0' }
            compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
            kotlinOptions { jvmTarget = '17' } }
           dependencies { implementation 'androidx.core:core-ktx:1.13.1' }
@@ -182,7 +182,7 @@ jobs:
               conn.getInputStream().use{input->File(filesDir,"wall.mp4").outputStream().use{input.copyTo(it)}}
               File(filesDir,"mode.txt").writeText("video")
               runOnUiThread{status.text="تم حفظ الفيديو 🎬";setLive()}
-            }catch(e:Exception){runOnUiThread{status.text="فشل تحميل الفيديو: ${e.message}"}}}};return}
+            }catch(e:Exception){runOnUiThread{status.text="فشل تحميل الفيديو: ${e.message}"}}};return}
             status.text="جارٍ تحميل الصورة بجودتها الكاملة..."
             thread{try{val raw=URL(p.full).openConnection().apply{setRequestProperty("User-Agent","Walow3DWall/2.0");connectTimeout=20000;readTimeout=30000}.getInputStream().use{BitmapFactory.decodeStream(it)}
               if(raw==null)throw Exception("صورة غير صالحة")
